@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FASM Editor</title>
+    <link rel="stylesheet" href="ace-theme.css">
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+        }
+        #container {
+            display: flex;
+            flex: 1; /* Takes up remaining vertical space */
+            height: calc(100% - 40px); /* Adjust based on controls height */
+        }
+        #editor-container {
+            width: 50%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid #ccc;
+        }
+        #editor {
+            flex: 1;
+            height: 100%; /* Ensure editor div takes full height of its container */
+        }
+        #output-container {
+            width: 50%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+        #output {
+            flex: 1;
+            padding: 10px;
+            background-color: #f5f5f5;
+            overflow-y: auto;
+            white-space: pre-wrap; /* Preserve whitespace and wrap */
+            font-family: monospace;
+        }
+        #controls {
+            padding: 5px;
+            border-bottom: 1px solid #ccc;
+            background-color: #eee;
+            height: 30px; /* Fixed height for controls */
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            padding: 5px 10px;
+        }
+        pre { /* Style for JSON formatting */
+            margin: 0;
+            padding: 10px;
+            background-color: #e0e0e0;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div id="controls">
+        <button id="compile-btn">Compile</button>
+        <button id="reset-btn">Reset</button>
+        <a href="https://docs.fuel.network/vm/fuelvm-reference/instructions" target="_blank">
+            <button>FuelVM Docs</button>
+        </a>
+        <button id="run-btn" style="visibility: hidden;">Compile and Run</button>
+    </div>
+    <div id="container">
+        <div id="editor-container">
+            <div id="editor"># FASM: FuelVM Assembly Language Example
+# Loop 5 times, add 1 to index, then log gm, gtf codes and my_data, then return 1
+reg.max = movi 5
+
+.loop
+reg.index = addi reg.index 1
+jnei reg.index reg.max .loop.rel
+
+# Log gm.tx_start code, gtf.tx_length code, my_data and return 1
+reg.data_start = addi reg.is data.my_data.start
+reg.data_length = movi data.my_data.len
+logd gm.tx_start gtf.tx_length reg.data_start reg.data_length
+ret reg.one
+
+my_data: 0xabcdef
+second_data: 0x0011223344          
+</div>
+        </div>
+        <div id="output-container">
+            <div id="output">Output will appear here...</div>
+        </div>
+    </div>
+
+    <!-- Ace Editor CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.33.0/ace.js" integrity="sha512-URPfGhr6DbWFJqw32VeD4h9c1Q8CMWJGtU34IOEbOlEJpH5PIhTvD7PL4dfcWBs5731pYSc0mtW+nlfLdHmueQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script>
+        // Configure Ace worker path *before* loading modes/plugins that might use them
+        ace.config.set("workerPath", "https://cdnjs.cloudflare.com/ajax/libs/ace/1.33.0/");
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.33.0/mode-assembly_x86.js" integrity="sha512-7uSMaKVwpCTi6J8saJeH9C7LbericzXsIZi4OsilyN1ZpBtgjDhdlQAH+kpQAn8qieJCk2tPIb/6/mV9C2+gLw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.33.0/theme-chrome.js" integrity="sha512-z66PKuJza50XtvkQNUlp9qKIRyy+OZSg/icoMdd8CNIan/slriYTlMIokQJ5nriGTnIM4q+y7nKeAEf6cO6now==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.33.0/theme-monokai.js" integrity="sha512-DXs7kUrqL04QAE5+T/tMv/N7XhX5n3d839f6o5C45UaUj5EaA9h+B67jQ+G1Nn/yO89v36Nnp2/sQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="./ace-grammar.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.33.0/ext-language_tools.js"></script>
+
+    <script type="module">
+        import { compile } from './index.js'; // Import the compile function
+
+        const editor = ace.edit("editor");
+        editor.setTheme("ace/theme/monokai");
+        editor.setFontSize(14);
+        editor.setOptions({
+            enableBasicAutocompletion: true,
+            enableLiveAutocompletion: true
+        });
+
+        const initialCode = editor.getValue(); // Store the initial code
+        const initialOutputMessage = ''; // Store initial output message
+
+        const outputDiv = document.getElementById('output');
+        const compileBtn = document.getElementById('compile-btn');
+        const runBtn = document.getElementById('run-btn');
+        const resetBtn = document.getElementById('reset-btn'); // Get the reset button
+
+        // Placeholder for formatting JSON
+        function formatJsonOutput(data) {
+            try {
+                const jsonData = JSON.parse(data);
+                const pre = document.createElement('pre');
+                pre.textContent = JSON.stringify(jsonData, null, 2); // Pretty print JSON
+                outputDiv.innerHTML = ''; // Clear previous output
+                outputDiv.appendChild(pre);
+            } catch (e) {
+                 // If it's not JSON, just display as text
+                outputDiv.textContent = data; // Keep original text display for non-JSON
+            }
+        }
+
+        // Function to load and apply FASM grammar
+        async function loadAndSetFasmMode() {
+            try {
+                const response = await fetch('./fasm.json'); // Fetch the grammar file
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const fasmGrammarJson = await response.json();
+
+                // Ensure AceGrammar is loaded
+                if (typeof AceGrammar === 'undefined') {
+                    throw new Error("AceGrammar library not found. Make sure lib/ace-grammar.js is included.");
+                }
+
+                // Parse the grammar using AceGrammar
+                const fasmMode = AceGrammar.getMode(fasmGrammarJson);
+
+                // Configure the mode (optional, based on your example)
+                fasmMode.supportCodeFolding = true; // Adjust as needed
+                fasmMode.supportGrammarAnnotations = true; // Adjust as needed
+                fasmMode.supportAutoCompletion = true; // Adjust as needed
+
+                // Apply the mode to the editor session
+                editor.session.setMode(fasmMode);
+                console.log("FASM mode applied successfully.");
+                // Set fold style if needed (only if supportCodeFolding is true)
+                // editor.session.setFoldStyle("markbegin");
+                // Enable workers if needed (only if supportGrammarAnnotations is true)
+                // editor.session.setOptions({ useWorker: true });
+
+            } catch (error) {
+                console.error("Failed to load or apply FASM grammar:", error);
+                // Fallback to a default mode or show an error
+                editor.session.setMode("ace/mode/text"); // Fallback to plain text
+                outputDiv.textContent = `Error loading FASM syntax highlighting: ${error.message}. Falling back to text mode.`;
+            }
+        }
+
+        compileBtn.addEventListener('click', () => {
+            const code = editor.getValue();
+            outputDiv.textContent = 'Compiling...'; // Indicate compilation start
+            try {
+                const result = compile(code);
+                formatJsonOutput(JSON.stringify(result)); // Display compile result as JSON
+            } catch (error) {
+                // Display error message if compilation fails
+                formatJsonOutput(JSON.stringify({ status: 'error', message: error.message }));
+            }
+        });
+
+        runBtn.addEventListener('click', () => {
+            const code = editor.getValue();
+            outputDiv.textContent = 'Compiling...'; // Indicate compilation start
+            try {
+                const result = compile(code);
+                // TODO: Implement actual execution logic using the compiled bytecode (result.bytecode)
+                // For now, just show the compile result and a placeholder message for run
+                formatJsonOutput(JSON.stringify({ status: 'compiled', bytecode: result.bytecode, run_status: 'Execution not implemented yet.' }));
+            } catch (error) {
+                // Display error message if compilation fails
+                formatJsonOutput(JSON.stringify({ status: 'error', message: error.message }));
+            }
+        });
+
+        resetBtn.addEventListener('click', () => {
+            editor.setValue(initialCode); // Reset editor to initial code
+            editor.clearSelection(); // Optional: Clear selection
+            outputDiv.textContent = initialOutputMessage; // Reset output div
+        });
+
+        // Initial setup
+        loadAndSetFasmMode(); // Load and set the FASM mode using AceGrammar
+
+        // Initial output message - Keep as is or update if preferred
+        outputDiv.textContent = initialOutputMessage;
+
+    </script>
+</body>
+</html>

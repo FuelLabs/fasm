@@ -1,0 +1,19 @@
+{
+  "name": "fasm",
+  "module": "src/index.ts",
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@fuel-ts/program": "^0.100.3",
+    "@fuels/vm-asm": "^0.60.2"
+  },
+  "scripts": {
+    "build": "bun build ./src/index.ts --outdir ./dist --minify && cp grammar/fasm.json ./fasm.dev/fasm.json && cp -r ./dist/index.js ./fasm.dev/index.js"
+  }
+}
